@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Housekeeping Labour Planner (Free Trial)</title>
+<meta name="claude:search" content="A weekly hotel housekeeping labour planner. Enter checkout and stay-over rooms per day, minutes per room type, shift hours and wage to see cleaning hours, staff needed and labour cost. A simple mobile-friendly calculator with sample figures.">
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--ink:#17211e;--mute:#5b6863;--line:#d8dedb;--accent:#0f6b57;--soft:#e6f1ee}
+@media (prefers-color-scheme:dark){:root{--bg:#111614;--card:#19201d;--ink:#e8eeeb;--mute:#9daca6;--line:#303a36;--accent:#4fc3a6;--soft:#1f302b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:1.4rem;margin:8px 0}h2{font-size:1.05rem;margin:0 0 8px}
+.badge{display:inline-block;background:var(--soft);color:var(--accent);border-radius:99px;padding:3px 10px;font-size:.8rem;font-weight:600}
+.note{color:var(--mute);font-size:.85rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:14px 0}
+label{display:block;font-size:.8rem;color:var(--mute)}
+input{width:100%;min-width:0;padding:9px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.grid{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.room{border-top:1px solid var(--line);padding:10px 0}
+.full{grid-column:1/-1}
+button{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+tfoot td{font-weight:700}
+.totals{display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.totals div{background:var(--soft);border-radius:10px;padding:10px}
+.totals b{display:block;font-size:1.2rem;color:var(--accent);overflow-wrap:anywhere}
+.days td input{width:60px;padding:6px}
+</style>
+</head>
+<body>
+<main>
+<span class="badge">Free trial version</span>
+<h1>Weekly Housekeeping Labour Planner</h1>
+<p class="note">The figures below are <b>samples only</b>. Replace them with your hotel's figures. No guest details are needed. Your entries stay in this browser.</p>
+
+<section>
+<h2>1. Shift and wage</h2>
+<div class="grid">
+<div><label for="paid">Paid hours per shift</label><input id="paid" type="number" min="0" step="0.25" inputmode="decimal"></div>
+<div><label for="other">Non-cleaning minutes per shift (breaks, meeting)</label><input id="other" type="number" min="0" inputmode="numeric"></div>
+<div><label for="wage">Wage per hour</label><input id="wage" type="number" min="0" step="0.01" inputmode="decimal"></div>
+<div><label for="cur">Currency</label><input id="cur" maxlength="5"></div>
+</div>
+</section>
+
+<section>
+<h2>2. Room types and minutes per room</h2>
+<div id="types"></div>
+<button type="button" id="add">+ Add room type</button>
+</section>
+
+<section>
+<h2>3. Rooms to clean each day</h2>
+<p class="note">Out = checkout rooms. Stay = stay-over rooms.</p>
+<div id="days"></div>
+</section>
+
+<section>
+<h2>4. Result</h2>
+<div class="totals">
+<div>Cleaning hours<b id="tH">0</b></div>
+<div>Staff shifts<b id="tS">0</b></div>
+<div>Weekly labour cost<b id="tC">0</b></div>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Day</th><th>Rooms</th><th>Hours</th><th>Staff</th><th>Cost</th></tr></thead>
+<tbody id="out"></tbody>
+</table></div>
+<p class="note">Staff = cleaning hours ÷ productive hours per shift, rounded up. Cost = staff × paid hours × wage. It does not include supervisors, public areas, laundry, overtime or benefits.</p>
+<p id="warn" class="note" role="alert"></p>
+<button type="button" id="reset">Reset to sample figures</button>
+</section>
+<p class="note">Planning estimate only. Check the results before making staffing decisions.</p>
+</main>
+
+<script>
+const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],KEY='hk-planner-v1';
+const sample=()=>({paid:8,other:60,wage:18,cur:'CAD',types:[
+ {name:'Standard',co:30,so:20,o:[18,12,14,16,22,28,30],s:[30,34,36,38,42,45,25]},
+ {name:'Deluxe',co:40,so:25,o:[6,4,5,6,9,12,11],s:[10,12,12,14,16,18,9]},
+ {name:'Suite',co:60,so:35,o:[2,1,1,2,3,4,4],s:[3,4,4,4,5,6,3]}]});
+let d;
+try{d=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!d||!Array.isArray(d.types))d=sample();
+const $=id=>document.getElementById(id);
+const num=v=>Math.max(0,parseFloat(v)||0);
+
+function el(tag,props,...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+function field(label,obj,key,type,cls){
+ const i=el('input',{type,value:obj[key]});
+ if(type==='number'){i.min=0;i.inputMode='numeric'}
+ i.oninput=()=>{obj[key]=type==='number'?num(i.value):i.value;if(key==='name')drawDays();calc()};
+ return el('div',{className:cls||''},el('label',{},label,i));
+}
+function drawTypes(){
+ $('types').replaceChildren(...d.types.map((t,n)=>{
+  const rm=el('button',{type:'button',textContent:'Remove',onclick:()=>{d.types.splice(n,1);draw()}});
+  return el('div',{className:'room grid'},field('Room type',t,'name','text','full'),field('Checkout minutes',t,'co','number'),field('Stay-over minutes',t,'so','number'),el('div',{className:'full'},rm));
+ }));
+}
+function drawDays(){
+ $('days').replaceChildren(...d.types.map(t=>{
+  const cell=(arr,i,word)=>{const x=el('input',{type:'number',min:0,value:arr[i],inputMode:'numeric',ariaLabel:t.name+' '+DAYS[i]+' '+word});x.oninput=()=>{arr[i]=num(x.value);calc()};return el('td',{},x)};
+  const body=el('tbody',{},...DAYS.map((day,i)=>el('tr',{},el('td',{textContent:day}),cell(t.o,i,'checkout'),cell(t.s,i,'stay-over'))));
+  const head=el('thead',{},el('tr',{},...['Day','Out','Stay'].map(h=>el('th',{textContent:h}))));
+  return el('details',{open:d.types.length<2},el('summary',{textContent:t.name||'Room type'}),el('table',{className:'days'},head,body));
+ }));
+}
+function calc(){
+ ['paid','other','wage','cur'].forEach(k=>d[k]=k==='cur'?$(k).value:num($(k).value));
+ const productive=d.paid-d.other/60;
+ const money=v=>d.cur+' '+v.toLocaleString('en',{maximumFractionDigits:0});
+ let H=0,S=0,C=0,R=0;
+ const rows=DAYS.map((day,i)=>{
+  let rooms=0,mins=0;
+  d.types.forEach(t=>{rooms+=t.o[i]+t.s[i];mins+=t.o[i]*t.co+t.s[i]*t.so});
+  const h=mins/60,staff=productive>0?Math.ceil(h/productive-1e-9):0,cost=staff*d.paid*d.wage;
+  H+=h;S+=staff;C+=cost;R+=rooms;
+  return el('tr',{},...[day,rooms,h.toFixed(1),productive>0?staff:'–',productive>0?money(cost):'–'].map(v=>el('td',{textContent:v})));
+ });
+ rows.push(el('tr',{},...['Week',R,H.toFixed(1),productive>0?S:'–',productive>0?money(C):'–'].map(v=>el('td',{},el('b',{textContent:v})))));
+ $('out').replaceChildren(...rows);
+ $('tH').textContent=H.toFixed(1);
+ $('tS').textContent=productive>0?S:'–';
+ $('tC').textContent=productive>0?money(C):'–';
+ $('warn').textContent=productive>0?'':'Paid hours must be longer than the non-cleaning minutes.';
+ try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}
+}
+function draw(){['paid','other','wage','cur'].forEach(k=>$(k).value=d[k]);drawTypes();drawDays();calc()}
+['paid','other','wage','cur'].forEach(k=>$(k).oninput=calc);
+$('add').onclick=()=>{d.types.push({name:'New type',co:30,so:20,o:[0,0,0,0,0,0,0],s:[0,0,0,0,0,0,0]});draw()};
+$('reset').onclick=()=>{d=sample();draw()};
+draw();
+</script>
+</body>
+</html>
