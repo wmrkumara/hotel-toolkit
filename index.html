@@ -30,13 +30,45 @@ tfoot td{font-weight:700}
 .totals div{background:var(--soft);border-radius:10px;padding:10px}
 .totals b{display:block;font-size:1.2rem;color:var(--accent);overflow-wrap:anywhere}
 .days td input{width:60px;padding:6px}
+.primary{background:var(--accent);color:var(--card);font-weight:600;width:100%}
+#report{display:none}
+.days-pick{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.days-pick label{text-align:center}
+.days-pick input,label.check input{width:auto}
+@media print{
+@page{size:A4;margin:14mm}
+:root{--card:#fff;--ink:#000;--mute:#444;--line:#bbb;--accent:#0f6b57;--soft:#eef5f3}
+body{background:#fff;font-size:11pt}
+main>*{display:none}
+main{max-width:none;padding:0}
+main>#report{display:block}
+#report h2{margin-top:16px}
+#report tr{break-inside:avoid}
+}
 </style>
 </head>
 <body>
 <main>
 <span class="badge">Free trial version</span>
 <h1>Weekly Housekeeping Labour Planner</h1>
+<section><details><summary><b>How to use</b></summary>
+<ol>
+<li>Type your <b>hotel name</b>.</li>
+<li>Enter paid hours per shift, non-cleaning minutes, wage per hour and currency.</li>
+<li>Check the cleaning minutes for each room type. Add or remove types.</li>
+<li>Under section 3, tap each room type and enter checkout (Out) and stay-over (Stay) rooms for each day.</li>
+<li>Optional: add employees with their wage and tick their working days. Check which days are short of staff.</li>
+<li>Press <b>Download PDF report</b> and choose <b>Save as PDF</b>. Tick the box first only if you want names and wages in the report.</li>
+</ol>
+<p class="note">Your entries are saved in this browser only. "Reset to sample figures" deletes your entries and employee list.</p>
+</details></section>
+
+<p class="note">Free during the trial period. Paid features will come later.</p>
 <p class="note">The figures below are <b>samples only</b>. Replace them with your hotel's figures. No guest details are needed. Your entries stay in this browser.</p>
+
+<section>
+<label for="hotel">Hotel name (shown on the report)</label><input id="hotel" maxlength="60" placeholder="Type your hotel name">
+</section>
 
 <section>
 <h2>1. Shift and wage</h2>
@@ -61,11 +93,24 @@ tfoot td{font-weight:700}
 </section>
 
 <section>
-<h2>4. Result</h2>
+<h2>4. Employees (optional)</h2>
+<p class="note">Add each person's name, wage and working days. This stays in this browser.</p>
+<div id="emps"></div>
+<button type="button" id="addEmp">+ Add employee</button>
+<div class="scroll"><table>
+<thead><tr><th>Employee</th><th>Shifts</th><th>Hours</th><th>Wage</th><th>Pay</th></tr></thead>
+<tbody id="empOut"></tbody>
+</table></div>
+<p id="cover" class="note"></p>
+<label class="check"><input type="checkbox" id="inPdf"> Include employee names and wages in the PDF</label>
+</section>
+
+<section>
+<h2>5. Result</h2>
 <div class="totals">
 <div>Cleaning hours<b id="tH">0</b></div>
 <div>Staff shifts<b id="tS">0</b></div>
-<div>Weekly labour cost<b id="tC">0</b></div>
+<div>Estimated cost<b id="tC">0</b></div>
 </div>
 <div class="scroll"><table>
 <thead><tr><th>Day</th><th>Rooms</th><th>Hours</th><th>Staff</th><th>Cost</th></tr></thead>
@@ -75,7 +120,10 @@ tfoot td{font-weight:700}
 <p id="warn" class="note" role="alert"></p>
 <button type="button" id="reset">Reset to sample figures</button>
 </section>
+<button type="button" id="pdf" class="primary">Download PDF report</button>
+<p class="note">In the window that opens, choose <b>Save as PDF</b>.</p>
 <p class="note">Planning estimate only. Check the results before making staffing decisions.</p>
+<div id="report"></div>
 </main>
 
 <script>
@@ -87,6 +135,7 @@ const sample=()=>({paid:8,other:60,wage:18,cur:'CAD',types:[
 let d;
 try{d=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!d||!Array.isArray(d.types))d=sample();
+if(!Array.isArray(d.emps))d.emps=[];
 const $=id=>document.getElementById(id);
 const num=v=>Math.max(0,parseFloat(v)||0);
 
@@ -111,6 +160,53 @@ function drawDays(){
   return el('details',{open:d.types.length<2},el('summary',{textContent:t.name||'Room type'}),el('table',{className:'days'},head,body));
  }));
 }
+function drawEmps(){
+ $('emps').replaceChildren(...d.emps.map((p,n)=>{
+  const rm=el('button',{type:'button',textContent:'Remove',onclick:()=>{d.emps.splice(n,1);draw()}});
+  const days=el('div',{className:'days-pick full'},...DAYS.map((day,i)=>{
+   const c=el('input',{type:'checkbox',checked:p.days[i]});c.onchange=()=>{p.days[i]=c.checked;calc()};
+   return el('label',{},day,el('br',{}),c);
+  }));
+  const wage=field('Wage per hour',p,'wage','number');wage.querySelector('input').step=0.01;
+  return el('div',{className:'room grid'},field('Name',p,'name','text'),wage,days,el('div',{className:'full'},rm));
+ }));
+}
+function calcEmps(){
+ const money=v=>d.cur+' '+v.toLocaleString('en',{maximumFractionDigits:2});
+ let shifts=0,pay=0;
+ const rows=d.emps.map(p=>{
+  const n=p.days.filter(Boolean).length,h=n*d.paid,x=h*p.wage;shifts+=n;pay+=x;
+  return [p.name||'(no name)',n,h+(h>40?' *':''),money(p.wage),money(x)];
+ });
+ if(d.emps.length)rows.push(['Total',shifts,shifts*d.paid,'',money(pay)]);
+ $('empOut').replaceChildren(...rows.map(r=>el('tr',{},...r.map(v=>el('td',{textContent:v})))));
+ const productive=d.paid-d.other/60;
+ const short=!d.emps.length||productive<=0?[]:DAYS.map((day,i)=>{
+  const mins=d.types.reduce((a,t)=>a+t.o[i]*t.co+t.s[i]*t.so,0);
+  const need=Math.ceil(mins/60/productive-1e-9),have=d.emps.filter(p=>p.days[i]).length;
+  return have<need?day+' short '+(need-have):'';
+ }).filter(Boolean);
+ const over=d.emps.some(p=>p.days.filter(Boolean).length*d.paid>40)?' * Over 40 hours: check overtime rules. Overtime pay is not included.':'';
+ $('cover').textContent=!d.emps.length?'':(productive<=0?'':short.length?'Not enough staff: '+short.join(', ')+'.':'All days are covered.')+over;
+}
+function table(head,rows){
+ return el('table',{},el('thead',{},el('tr',{},...head.map(h=>el('th',{textContent:h})))),el('tbody',{},...rows.map(r=>el('tr',{},...r.map(v=>el('td',{textContent:v}))))));
+}
+function buildReport(){
+ $('report').replaceChildren(
+  el('h1',{textContent:(d.hotel||'').trim()||'Your Hotel'}),
+  el('div',{textContent:'Weekly Housekeeping Labour Report'}),
+  el('p',{className:'note',textContent:'Prepared '+new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}),
+  el('div',{className:'totals'},...[['Cleaning hours','tH'],['Staff shifts','tS'],['Estimated cost','tC']].map(([l,id])=>el('div',{},l,el('b',{textContent:$(id).textContent})))),
+  el('h2',{textContent:'Daily plan'}),
+  table(['Day','Rooms','Hours','Staff','Cost'],[...$('out').rows].map(r=>[...r.cells].map(c=>c.textContent))),
+  el('h2',{textContent:'Assumptions'}),
+  el('p',{textContent:'Paid hours per shift: '+d.paid+'. Non-cleaning minutes per shift: '+d.other+'. Wage per hour: '+d.cur+' '+d.wage+'.'}),
+  table(['Room type','Checkout min','Stay-over min','Checkouts / week','Stay-overs / week'],d.types.map(t=>[t.name,t.co,t.so,t.o.reduce((a,b)=>a+b,0),t.s.reduce((a,b)=>a+b,0)])),
+  ...($('inPdf').checked&&d.emps.length?[el('h2',{textContent:'Employees (confidential)'}),table(['Employee','Shifts','Hours','Wage','Pay'],[...$('empOut').rows].map(r=>[...r.cells].map(c=>c.textContent))),el('p',{textContent:$('cover').textContent})]:[]),
+  el('p',{className:'note',textContent:'Cost does not include supervisors, public areas, laundry, overtime or benefits. Planning estimate only. Free trial version.'})
+ );
+}
 function calc(){
  ['paid','other','wage','cur'].forEach(k=>d[k]=k==='cur'?$(k).value:num($(k).value));
  const productive=d.paid-d.other/60;
@@ -129,12 +225,18 @@ function calc(){
  $('tS').textContent=productive>0?S:'–';
  $('tC').textContent=productive>0?money(C):'–';
  $('warn').textContent=productive>0?'':'Paid hours must be longer than the non-cleaning minutes.';
+ calcEmps();
+ buildReport();
  try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}
 }
-function draw(){['paid','other','wage','cur'].forEach(k=>$(k).value=d[k]);drawTypes();drawDays();calc()}
+function draw(){['paid','other','wage','cur'].forEach(k=>$(k).value=d[k]);$('hotel').value=d.hotel||'';drawTypes();drawDays();drawEmps();calc()}
 ['paid','other','wage','cur'].forEach(k=>$(k).oninput=calc);
+$('hotel').oninput=()=>{d.hotel=$('hotel').value;calc()};
+$('pdf').onclick=()=>{calc();const old=document.title;document.title=((d.hotel||'').trim()||'Hotel')+' - Housekeeping Report';window.print();document.title=old};
 $('add').onclick=()=>{d.types.push({name:'New type',co:30,so:20,o:[0,0,0,0,0,0,0],s:[0,0,0,0,0,0,0]});draw()};
-$('reset').onclick=()=>{d=sample();draw()};
+$('addEmp').onclick=()=>{d.emps.push({name:'',wage:d.wage,days:[false,false,false,false,false,false,false]});draw()};
+$('inPdf').onchange=calc;
+$('reset').onclick=()=>{d=sample();d.emps=[];draw()};
 draw();
 </script>
 </body>
